@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>주린이는 괴롭다 · 오르락내리락</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Gowun+Batang:wght@400;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0B0E14;
+    --panel:#11151E;
+    --panel-2:#0E121A;
+    --ink:#E8EAF0;
+    --ink-soft:#A9B2C3;
+    --ink-faint:#5E6A80;
+    --up:#FF463A;      /* 상승 = 빨강 (한국 컨벤션) */
+    --up-soft:#FF7A72;
+    --down:#3B89FF;    /* 하락 = 파랑 */
+    --down-soft:#7CB0FF;
+    --grid:#1B2230;
+    --line:#222B3B;
+    --frog:#4ADE80;    /* 청개구리 (단 한 번만) */
+    --amber:#E5B567;
+    --serif:"Gowun Batang", serif;
+    --sans:"IBM Plex Sans KR", system-ui, sans-serif;
+    --mono:"JetBrains Mono", monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{height:100%;margin:0;}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:var(--serif);
+    overflow:hidden;
+    position:fixed;inset:0;
+  }
+  /* faint chart grid over whole app */
+  body::before{
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size:46px 46px;
+    opacity:.16;
+    -webkit-mask-image:radial-gradient(ellipse at center, #000 35%, transparent 88%);
+            mask-image:radial-gradient(ellipse at center, #000 35%, transparent 88%);
+  }
+
+  /* ====== TOP BAR ====== */
+  .topbar{
+    position:fixed;top:0;left:0;right:0;height:54px;z-index:60;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:0 14px;
+    background:linear-gradient(180deg, rgba(11,14,20,.92), rgba(11,14,20,0));
+    pointer-events:none;
+  }
+  .topbar .t-title{
+    font-family:var(--sans);font-weight:600;font-size:13px;letter-spacing:.02em;
+    color:var(--ink-soft);
+  }
+  .topbar .t-title b{color:var(--ink);font-weight:700;}
+  .toc-btn{
+    pointer-events:auto;
+    font-family:var(--mono);font-size:12px;letter-spacing:.08em;
+    color:var(--ink-soft);background:rgba(20,26,38,.7);
+    border:1px solid var(--line);border-radius:8px;
+    padding:7px 11px;cursor:pointer;display:flex;align-items:center;gap:7px;
+    backdrop-filter:blur(6px);
+  }
+  .toc-btn:hover{color:var(--ink);border-color:#3a465c;}
+  .toc-btn .bars{display:inline-flex;flex-direction:column;gap:2.5px;}
+  .toc-btn .bars i{display:block;width:13px;height:2px;background:currentColor;border-radius:2px;}
+
+  /* ====== BOOK STAGE ====== */
+  .stage{
+    position:absolute;inset:0;z-index:10;
+    display:flex;align-items:center;justify-content:center;
+    perspective:2400px;
+  }
+  .book{
+    position:relative;
+    width:min(680px, 100%);
+    height:100%;
+    transform-style:preserve-3d;
+  }
+  .page{
+    position:absolute;inset:0;
+    display:none;
+    transform-origin:left center;
+    backface-visibility:hidden;
+    will-change:transform;
+  }
+  .page.is-current{display:block;z-index:2;}
+  .page.is-under{display:block;z-index:1;}      /* destination shown beneath */
+  .page.is-flipping{display:block;z-index:3;}
+  .page-inner{
+    position:absolute;inset:0;
+    overflow-y:auto;overflow-x:hidden;
+    -webkit-overflow-scrolling:touch;
+    padding:74px 30px 64px;
+    display:flex;flex-direction:column;
+  }
+  @media (min-width:560px){ .page-inner{ padding:84px 56px 70px; } }
+
+  /* page paper look */
+  .page-inner{
+    background:
+      radial-gradient(120% 80% at 50% -10%, rgba(255,70,58,.05), transparent 60%),
+      linear-gradient(180deg, var(--panel), var(--panel-2));
+    border-left:1px solid rgba(255,255,255,.03);
+    border-right:1px solid rgba(0,0,0,.4);
+    box-shadow:inset 22px 0 36px -28px rgba(0,0,0,.9);
+  }
+  /* shadow sweep on the flipping page */
+  .page.is-flipping .shade{
+    position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(90deg, rgba(0,0,0,.55), rgba(0,0,0,0) 55%);
+    opacity:0;
+  }
+  .shade{display:none;}
+  .page.is-flipping .shade{display:block;}
+
+  @keyframes flipNext{ from{transform:rotateY(0deg)} to{transform:rotateY(-168deg)} }
+  @keyframes flipPrev{ from{transform:rotateY(-168deg)} to{transform:rotateY(0deg)} }
+  @keyframes shadeNext{ 0%{opacity:0} 45%{opacity:.85} 100%{opacity:0} }
+  .anim-next{ animation:flipNext .72s cubic-bezier(.55,.06,.32,1) forwards; }
+  .anim-next .shade{ animation:shadeNext .72s ease forwards; }
+  .anim-prev{ animation:flipPrev .72s cubic-bezier(.55,.06,.32,1) forwards; }
+  .anim-prev .shade{ animation:shadeNext .72s ease forwards; }
+
+  /* ====== TYPOGRAPHY ====== */
+  .eyebrow{
+    font-family:var(--mono);font-size:11.5px;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--ink-faint);margin-bottom:18px;
+  }
+  .chap-no{
+    font-family:var(--mono);font-weight:700;font-size:13px;letter-spacing:.1em;
+    color:var(--ink-faint);
+  }
+  h1.book-title{
+    font-family:var(--sans);font-weight:700;
+    font-size:clamp(38px,11vw,62px);line-height:1.02;letter-spacing:-.02em;
+    margin:0;color:var(--ink);
+  }
+  h2.chap-title{
+    font-family:var(--sans);font-weight:700;
+    font-size:clamp(26px,6.6vw,36px);line-height:1.2;letter-spacing:-.01em;
+    margin:6px 0 4px;color:var(--ink);
+  }
+  .chap-sub{
+    font-family:var(--serif);font-style:normal;font-size:clamp(15px,4vw,18px);
+    color:var(--ink-soft);margin:0 0 22px;
+  }
+  p.body{
+    font-family:var(--serif);font-size:clamp(15.5px,4.3vw,17.5px);
+    line-height:1.92;color:#D7DCE6;margin:0 0 17px;
+    word-break:keep-all;
+  }
+  p.body .up{color:var(--up-soft);font-weight:700;}
+  p.body .down{color:var(--down-soft);font-weight:700;}
+  .pull{
+    margin:8px 0 4px;padding:16px 18px;
+    border-left:3px solid var(--up);
+    background:linear-gradient(90deg, rgba(255,70,58,.08), transparent);
+    font-family:var(--sans);font-weight:600;
+    font-size:clamp(15px,4.4vw,18px);line-height:1.5;color:#FFE3E0;
+    border-radius:0 8px 8px 0;
+  }
+  .pull.dn{ border-left-color:var(--down);
+    background:linear-gradient(90deg, rgba(59,137,255,.10), transparent);color:#E0ECFF;}
+  .spacer{flex:1 1 auto;min-height:14px;}
+
+  /* candle mood chart */
+  .mood{display:flex;align-items:flex-end;gap:7px;height:62px;margin:2px 0 24px;}
+  .mood i{width:11px;border-radius:2px;display:block;position:relative;opacity:.92;}
+  .mood i::before{content:"";position:absolute;left:50%;top:-7px;bottom:-7px;width:2px;
+    transform:translateX(-50%);background:inherit;opacity:.7;}
+  .mood.up i{background:var(--up);}
+  .mood.dn i{background:var(--down);}
+
+  /* ====== COVER ====== */
+  .cover .page-inner{
+    justify-content:center;align-items:flex-start;
+    background:
+      radial-gradient(140% 70% at 20% 0%, rgba(255,70,58,.10), transparent 55%),
+      radial-gradient(120% 70% at 100% 100%, rgba(59,137,255,.12), transparent 55%),
+      linear-gradient(180deg,#0C1018,#0A0D14);
+  }
+  .cover-chart{position:absolute;inset:0;z-index:0;opacity:.5;pointer-events:none;}
+  .cover-wrap{position:relative;z-index:1;width:100%;}
+  .cover .kicker{
+    font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--ink-faint);
+    margin-bottom:24px;display:flex;gap:10px;align-items:center;
+  }
+  .cover .kicker .dot{width:7px;height:7px;border-radius:50%;background:var(--up);
+    box-shadow:0 0 10px var(--up);animation:blink 1.6s infinite;}
+  @keyframes blink{50%{opacity:.25}}
+  .titlestack{margin:0 0 8px;}
+  .titlestack .l1{display:block;}
+  .ride{font-family:var(--sans);font-weight:700;letter-spacing:-.01em;
+    font-size:clamp(30px,9vw,52px);line-height:1.08;margin-top:14px;}
+  .ride .up{color:var(--up);transform:translateY(-6px);display:inline-block;}
+  .ride .dn{color:var(--down);transform:translateY(8px);display:inline-block;}
+  .cover-meta{margin-top:auto;padding-top:30px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;align-items:flex-end;}
+  .cover-meta .author{font-family:var(--mono);font-size:13px;color:var(--ink-soft);letter-spacing:.04em;}
+  .cover-meta .author b{color:var(--up-soft);font-weight:700;}
+  .cover-meta .ks{font-family:var(--mono);font-size:11px;color:var(--ink-faint);text-align:right;line-height:1.6;}
+  .cover-meta .ks .pt{color:var(--up);}
+  .swipe-hint{
+    position:absolute;bottom:26px;left:0;right:0;text-align:center;z-index:2;
+    font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--ink-faint);
+    animation:floaty 2.4s ease-in-out infinite;
+  }
+  @keyframes floaty{50%{transform:translateY(-5px);opacity:.55}}
+
+  /* ====== TOC PAGE ====== */
+  .toc-list{list-style:none;padding:0;margin:6px 0 0;}
+  .toc-list li{display:flex;align-items:baseline;gap:12px;padding:13px 0;
+    border-bottom:1px dashed var(--line);}
+  .toc-list .n{font-family:var(--mono);font-size:12px;color:var(--ink-faint);min-width:30px;}
+  .toc-list .tt{font-family:var(--serif);font-size:clamp(15px,4.2vw,17px);color:#D7DCE6;flex:1;word-break:keep-all;}
+  .toc-list .mk{font-family:var(--mono);font-size:12px;}
+  .toc-list .mk.u{color:var(--up);}
+  .toc-list .mk.d{color:var(--down);}
+
+  /* epilogue frog accent */
+  .frog .pull{border-left-color:var(--frog);
+    background:linear-gradient(90deg, rgba(74,222,128,.12), transparent);color:#D9FBE6;}
+  .sign{font-family:var(--mono);font-size:13px;color:var(--amber);margin-top:8px;letter-spacing:.04em;}
+
+  /* ====== NAV ZONES ====== */
+  .navzone{position:absolute;top:54px;bottom:54px;width:42px;z-index:40;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;}
+  .navzone.left{left:0;}
+  .navzone.right{right:0;}
+  @media (min-width:560px){ .navzone{width:64px;} }
+  .navzone .arw{
+    width:38px;height:38px;border-radius:50%;
+    background:rgba(18,24,36,.55);border:1px solid var(--line);
+    display:flex;align-items:center;justify-content:center;
+    color:var(--ink-soft);opacity:0;transition:opacity .25s;backdrop-filter:blur(4px);
+  }
+  .stage:hover .navzone .arw{opacity:.85;}
+  .navzone:hover .arw{opacity:1;color:var(--ink);border-color:#46546c;}
+  .navzone .arw svg{width:16px;height:16px;}
+  .navzone.disabled{pointer-events:none;}
+  .navzone.disabled .arw{opacity:0 !important;}
+
+  /* ====== BOTTOM BAR ====== */
+  .botbar{position:fixed;left:0;right:0;bottom:0;height:46px;z-index:60;
+    display:flex;align-items:center;gap:14px;padding:0 16px;
+    background:linear-gradient(0deg, rgba(11,14,20,.94), rgba(11,14,20,0));pointer-events:none;}
+  .progress{flex:1;height:3px;background:var(--line);border-radius:3px;overflow:hidden;}
+  .progress .bar{height:100%;width:0;border-radius:3px;
+    background:linear-gradient(90deg,var(--down),var(--up));transition:width .5s cubic-bezier(.5,.1,.3,1);}
+  .pageno{font-family:var(--mono);font-size:12px;color:var(--ink-soft);letter-spacing:.06em;min-width:62px;text-align:right;}
+  .pageno b{color:var(--ink);}
+
+  /* ====== TOC OVERLAY ====== */
+  .overlay{position:fixed;inset:0;z-index:90;background:rgba(6,8,12,.72);
+    backdrop-filter:blur(8px);display:none;opacity:0;transition:opacity .28s;}
+  .overlay.show{display:block;opacity:1;}
+  .overlay-card{position:absolute;top:0;left:0;height:100%;width:min(420px,86%);
+    background:linear-gradient(180deg,#0F141D,#0B0F16);border-right:1px solid var(--line);
+    transform:translateX(-104%);transition:transform .34s cubic-bezier(.4,0,.2,1);
+    display:flex;flex-direction:column;padding:24px 0 18px;}
+  .overlay.show .overlay-card{transform:translateX(0);}
+  .ov-head{padding:6px 24px 16px;display:flex;justify-content:space-between;align-items:center;
+    border-bottom:1px solid var(--line);}
+  .ov-head .h{font-family:var(--sans);font-weight:700;font-size:17px;letter-spacing:.04em;}
+  .ov-head .h small{font-family:var(--mono);font-weight:400;color:var(--ink-faint);font-size:11px;letter-spacing:.16em;display:block;margin-top:3px;}
+  .ov-close{font-family:var(--mono);color:var(--ink-soft);background:none;border:1px solid var(--line);
+    border-radius:7px;padding:6px 10px;cursor:pointer;font-size:12px;}
+  .ov-close:hover{color:var(--ink);}
+  .ov-list{list-style:none;margin:0;padding:8px 0;overflow-y:auto;flex:1;}
+  .ov-list li{display:flex;align-items:center;gap:13px;padding:13px 24px;cursor:pointer;
+    border-left:3px solid transparent;}
+  .ov-list li:hover{background:rgba(255,255,255,.03);}
+  .ov-list li.active{border-left-color:var(--up);background:rgba(255,70,58,.07);}
+  .ov-list .n{font-family:var(--mono);font-size:12px;color:var(--ink-faint);min-width:26px;}
+  .ov-list .tt{font-family:var(--serif);font-size:15px;color:#D2D8E4;word-break:keep-all;}
+  .ov-list li.active .tt{color:#fff;}
+
+  @media (prefers-reduced-motion:reduce){
+    .anim-next,.anim-prev{animation-duration:.001s;}
+    .progress .bar,.overlay,.overlay-card{transition:none;}
+  }
+  /* keyboard focus visibility */
+  .toc-btn:focus-visible,.ov-close:focus-visible,.navzone:focus-visible{outline:2px solid var(--up-soft);outline-offset:2px;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="t-title"><b>주린이는 괴롭다</b> · 오르락내리락</div>
+  <button class="toc-btn" id="tocBtn" aria-label="목차 열기">
+    <span class="bars"><i></i><i></i><i></i></span> 목차
+  </button>
+</div>
+
+<div class="stage" id="stage">
+  <div class="book" id="book">
+    <!-- pages injected by JS -->
+  </div>
+
+  <div class="navzone left" id="navPrev" aria-label="이전 페이지">
+    <span class="arw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></span>
+  </div>
+  <div class="navzone right" id="navNext" aria-label="다음 페이지">
+    <span class="arw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></span>
+  </div>
+</div>
+
+<div class="botbar">
+  <div class="progress"><div class="bar" id="bar"></div></div>
+  <div class="pageno"><b id="pgNow">01</b> / <span id="pgTot">00</span></div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="overlay-card">
+    <div class="ov-head">
+      <div class="h">목차<small>TABLE OF CONTENTS</small></div>
+      <button class="ov-close" id="ovClose">닫기 ✕</button>
+    </div>
+    <ul class="ov-list" id="ovList"></ul>
+  </div>
+</div>
+
+<script>
+/* ---------- BOOK CONTENT ---------- */
+const candUp = '<div class="mood up"><i style="height:18px"></i><i style="height:26px"></i><i style="height:22px"></i><i style="height:34px"></i><i style="height:30px"></i><i style="height:44px"></i><i style="height:56px"></i></div>';
+const candDn = '<div class="mood dn"><i style="height:56px"></i><i style="height:46px"></i><i style="height:50px"></i><i style="height:36px"></i><i style="height:38px"></i><i style="height:24px"></i><i style="height:16px"></i></div>';
+
+const pages = [
+  // 0 — COVER
+  { tocTitle:"표지", mark:"", html:`
+    <div class="cover-wrap">
+      <div class="kicker"><span class="dot"></span> KOSPI · 주식 초보 생존기</div>
+      <div class="titlestack">
+        <h1 class="book-title"><span class="l1">주린이는</span><span class="l1">괴롭다</span></h1>
+        <div class="ride"><span class="up">오르락</span> <span class="dn">내리락</span></div>
+      </div>
+      <div class="cover-meta">
+        <div class="author">글 · <b>알파남 Claude</b></div>
+        <div class="ks">KOSPI <span class="pt">▲ 9,000.00</span><br>2,000 → 9,000 P</div>
+      </div>
+    </div>
+    <svg class="cover-chart" viewBox="0 0 680 900" preserveAspectRatio="none">
+      <polyline points="0,620 70,640 140,600 210,615 280,560 350,580 420,470 490,420 560,300 620,180 680,120"
+        fill="none" stroke="#FF463A" stroke-width="2.4" opacity="0.85"/>
+      <polyline points="0,620 70,640 140,600 210,615 280,560 350,580 420,470 490,420 560,300 620,180 680,120"
+        fill="none" stroke="#FF463A" stroke-width="14" opacity="0.06"/>
+    </svg>
+    <div class="swipe-hint">← 클릭하거나 넘겨서 읽어보세요 →</div>
+  `, cover:true },
+
+  // 1 — 서문 ①
+  { tocTitle:"서문 ①", mark:"", html:`
+    <div class="eyebrow">PROLOGUE · 서문</div>
+    <h2 class="chap-title">주린이라는 이름</h2>
+    <p class="body"><b>주린이.</b> 주식과 어린이를 합친 말이다. 풀어 쓰면 그저 '주식 초보자'.</p>
+    <p class="body">코스피 종합주가지수는 꽤 오랜 기간 <b>2,000~3,000포인트</b> 사이를 오르락내리락했다. 그러다 2025년 6월, 이재명 정부 출범 전후로 상승 곡선을 타기 시작하더니 &mdash; <span class="up">2026년 6월, 마침내 9,000포인트</span>에 도달했다.</p>
+    <p class="body">그 긴 횡보의 시간 동안, 우리 시장에는 'Korea Discount'라는 말이 자연스럽게 받아들여졌다. 미국 나스닥을 비롯한 다른 시장에 비해 상대적으로 저평가받아 온 것이다.</p>
+  ` },
+
+  // 2 — 서문 ②
+  { tocTitle:"서문 ②", mark:"", html:`
+    <div class="eyebrow">PROLOGUE · 서문</div>
+    <h2 class="chap-title">올라도 괴롭고, 떨어지면 더 괴롭다</h2>
+    <p class="body">지금 시장을 이끄는 건 AI 관련주다. 주도주답게 무섭게 올랐고, 급하게 오른 만큼 가격 변동성도 만만치 않다. 그러다 보니 주식 시장의 초보자, 즉 주린이들은 몹시 괴로워한다.</p>
+    <p class="body">부동산 급등기에도, 암호화폐 급등기에도 초보자들은 힘들어했다. 하지만 진입 장벽이 상대적으로 낮은 주식 시장에는 훨씬 더 많은 주린이가 있다. 그래서 이 책은, 주린이들이 대체 어떤 괴로움을 겪는지 하나씩 들여다보려 한다.</p>
+    <p class="body">결론부터 말하자면 &mdash; 주린이가 <span class="up">오르길</span> 원할 땐 한없이 떨어지고, <span class="down">떨어지길</span> 원할 땐 한없이 오른다.</p>
+    <div class="pull">주린이에게 주식 시장은, 청개구리다.</div>
+  ` },
+
+  // 3 — 목차 페이지
+  { tocTitle:"목차", mark:"", html:`
+    <div class="eyebrow">CONTENTS · 차례</div>
+    <h2 class="chap-title">여섯 가지 괴로움</h2>
+    <ul class="toc-list">
+      <li><span class="n">01</span><span class="tt">내가 안 샀는데, 오를 때</span><span class="mk u">▲</span></li>
+      <li><span class="n">02</span><span class="tt">내가 팔았는데, 오를 때</span><span class="mk u">▲</span></li>
+      <li><span class="n">03</span><span class="tt">내가 샀는데, 떨어질 때</span><span class="mk d">▼</span></li>
+      <li><span class="n">04</span><span class="tt">내가 팔았는데, 떨어질 때</span><span class="mk d">▼</span></li>
+      <li><span class="n">05</span><span class="tt">내가 샀는데, 오를 때</span><span class="mk u">▲</span></li>
+      <li><span class="n">06</span><span class="tt">내가 안 샀는데, 떨어질 때</span><span class="mk d">▼</span></li>
+    </ul>
+  ` },
+
+  // 4 — 제1장
+  { tocTitle:"1. 안 샀는데, 오를 때", mark:"u", html:`
+    <span class="chap-no">CH.01 · FOMO</span>
+    ${candUp}
+    <h2 class="chap-title">내가 안 샀는데, 오를 때</h2>
+    <p class="chap-sub">— 포모(FOMO)의 탄생</p>
+    <p class="body">사흘을 들여다봤다. 재무제표도 보고, 차트도 보고, 뉴스도 찾아봤다. 결론은 <b>"조금만 더 떨어지면 사야지."</b> 그 '조금'을 기다리는 사이, 주가는 작별 인사도 없이 <span class="up">날아올랐다.</span></p>
+    <p class="body">빨간 양봉이 하나 뜰 때마다 가슴이 한 대씩 맞는다. 호가창은 새로고침할수록 더 멀어진다. "그때 살걸." 세상에서 가장 비싼 네 글자다.</p>
+    <p class="body">이상하게도, 내가 안 산 종목만 오른다. 마치 시장이 내가 지켜보고 있다는 걸 알고, 일부러 약 올리는 것 같다.</p>
+    <div class="spacer"></div>
+    <div class="pull">주린이가 안 사면, 바로 그때부터 오른다.</div>
+  ` },
+
+  // 5 — 제2장
+  { tocTitle:"2. 팔았는데, 오를 때", mark:"u", html:`
+    <span class="chap-no">CH.02 · 후회</span>
+    ${candUp}
+    <h2 class="chap-title">내가 팔았는데, 오를 때</h2>
+    <p class="chap-sub">— 내 매도가가 바닥이었다</p>
+    <p class="body">큰맘 먹고 팔았다. 작은 수익에 만족하든, 손절의 아픔을 받아들이든 &mdash; 어쨌든 '졸업'했다. 마음이 후련한 건 딱 5분.</p>
+    <p class="body">팔자마자 주가가 로켓처럼 <span class="up">솟는다.</span> 알고 보니 내 매도 단가가 그날의 최저점이었다. 나는 차트의 바닥을 알리는 인간 지표였던 것이다.</p>
+    <p class="body">다시 사자니 이미 내가 판 가격보다 높다. 자존심도 상하고, 고점에 물릴까 봐 무섭다. 그래서 못 산다. 그리고 주가는, 내 자존심을 비웃듯 더 오른다.</p>
+    <div class="spacer"></div>
+    <div class="pull">내가 팔면, 그게 신호다 &mdash; 매수 신호.</div>
+  ` },
+
+  // 6 — 제3장
+  { tocTitle:"3. 샀는데, 떨어질 때", mark:"d", html:`
+    <span class="chap-no">CH.03 · 물림</span>
+    ${candDn}
+    <h2 class="chap-title">내가 샀는데, 떨어질 때</h2>
+    <p class="chap-sub">— 존버는 승리한다… 아마도</p>
+    <p class="body">드디어 샀다. 매수 버튼을 누르는 그 손끝의 떨림. 그리고 거짓말처럼, 그 순간부터 주가가 <span class="down">미끄러진다.</span></p>
+    <p class="body">파란불이 켜지면 손절을 못 한다. 반등할까 봐. "여기서 팔면 진짜 바닥에 파는 거 아냐?" 그렇게 나는 단타에서 어느새 '장기 투자자'로 전직한다.</p>
+    <p class="body">계좌는 보지 않는다. 안 보면 안 떨어진 거다. 물타기를 할까 고민하지만, 떨어지는 칼날은 잡는 게 아니라고 누가 그랬다. 그 누구도 나는 아니었다.</p>
+    <div class="spacer"></div>
+    <div class="pull dn">손절 못 하는 이유는 단 하나, 반등할까 봐.</div>
+  ` },
+
+  // 7 — 제4장
+  { tocTitle:"4. 팔았는데, 떨어질 때", mark:"d", html:`
+    <span class="chap-no">CH.04 · 잠깐의 승리</span>
+    ${candDn}
+    <h2 class="chap-title">내가 팔았는데, 떨어질 때</h2>
+    <p class="chap-sub">— 인생 첫 신의 한 수</p>
+    <p class="body">믿기지 않는 일이 벌어졌다. 내가 팔았는데 &mdash; <span class="down">떨어진다!</span> 주린이 인생에 몇 번 없는 '신의 한 수'. 두 시간쯤은 천재가 된 기분이다.</p>
+    <p class="body">하지만 행복은 짧다. 곧 머릿속에서 속삭임이 시작된다. "이쯤이 바닥 아닐까? 다시 살까?" 그리고 깨닫는다. 나는 바닥을 맞힐 능력이 없다는 걸.</p>
+    <p class="body">더 떨어지면 안 산 게 다행이고, 반등하면 다시 제1장 &mdash; 포모의 세계로 돌아간다. 잠깐의 승리는, 다음 괴로움의 입장권일 뿐이다.</p>
+    <div class="spacer"></div>
+    <div class="pull dn">주린이의 기쁨엔 언제나 유통기한이 있다.</div>
+  ` },
+
+  // 8 — 제5장
+  { tocTitle:"5. 샀는데, 오를 때", mark:"u", html:`
+    <span class="chap-no">CH.05 · 욕심</span>
+    ${candUp}
+    <h2 class="chap-title">내가 샀는데, 오를 때</h2>
+    <p class="chap-sub">— 익절은 언제나 옳다, 단 한 번 빼고</p>
+    <p class="body">샀는데 <span class="up">오른다.</span> 이건 분명 행복한 일이어야 한다. 그런데 주린이는 이 순간조차 괴롭다.</p>
+    <p class="body">더 오를까 봐 못 판다. "여기서 팔았는데 더 가면 어떡해." 그렇게 욕심이 자란다. 그리고 주가는 정확히 내 매수가까지 다시 내려와, 수익을 신기루처럼 지운다.</p>
+    <p class="body">'익절은 언제나 옳다'는 격언을 모두가 안다. 하지만 주린이는, 팔아야 할 그 순간만큼은 절대 팔지 않는다. 평가이익은 손에 쥐기 전까지 내 돈이 아니다.</p>
+    <div class="spacer"></div>
+    <div class="pull">가장 아픈 손실은, 벌었다가 사라진 수익이다.</div>
+  ` },
+
+  // 9 — 제6장
+  { tocTitle:"6. 안 샀는데, 떨어질 때", mark:"d", html:`
+    <span class="chap-no">CH.06 · 안도 → 포모</span>
+    ${candDn}
+    <h2 class="chap-title">내가 안 샀는데, 떨어질 때</h2>
+    <p class="chap-sub">— 안 사길 잘했다, 그런데…</p>
+    <p class="body">안 샀는데 <span class="down">떨어진다.</span> "휴, 안 사길 정말 잘했다." 모처럼 마음이 편안하다.</p>
+    <p class="body">그런데 주가가 계속 흘러내리자 슬그머니 욕심이 고개를 든다. "이제 바닥인가?" 사고 싶다. 하지만 더 떨어질까 봐, 고점에 물릴까 봐 또 못 산다. "더 싸지면 사야지."</p>
+    <p class="body">그렇게 '조금만 더'를 기다리는 사이, 주가는 거짓말처럼 반등한다. 그리고 나는 다시, 제1장의 첫 문장으로 돌아간다. 청개구리의 굴레는 이렇게 완성된다.</p>
+    <div class="spacer"></div>
+    <div class="pull dn">더 싸질 때를 기다리면, 더 비싸진다.</div>
+  ` },
+
+  // 10 — 에필로그
+  { tocTitle:"에필로그 · 청개구리", mark:"", frog:true, html:`
+    <div class="eyebrow">EPILOGUE · 맺으며</div>
+    <h2 class="chap-title">그래서 주식은, 청개구리다</h2>
+    <p class="body">정리해 보자. 안 사면 오르고, 사면 떨어진다. 팔면 오르고, 버티면 떨어진다. 주린이의 마음과 시장은 언제나 정반대로 움직인다.</p>
+    <p class="body">게다가 마지막 반전이 있다. 정작 확신이 설 땐 통장이 비어 있고, 통장이 두둑할 땐 사고 싶은 종목이 없다. <b>사고 싶은데 돈이 없고, 돈이 있을 땐 사고 싶지 않다.</b> 청개구리는 시장에만 있는 게 아니라, 내 지갑 속에도 살고 있었다.</p>
+    <p class="body">하지만 너무 자책하지 말자. 주린이는 부끄러운 이름이 아니라, 누구나 거쳐 가는 계절의 이름이다. 오르락내리락하는 건 주가만이 아니다 &mdash; 그 사이에서 흔들리며 배우는 우리의 마음도 함께 자란다.</p>
+    <div class="pull">주식은 올라도 괴롭고 떨어지면 더 괴롭지만, 그 괴로움도 언젠가 추억이 된다.</div>
+    <div class="sign">— 알파남 Claude</div>
+  ` },
+];
+
+/* ---------- RENDER PAGES ---------- */
+const book = document.getElementById('book');
+pages.forEach((p,i)=>{
+  const el = document.createElement('div');
+  el.className = 'page' + (p.cover?' cover':'') + (p.frog?' frog':'');
+  el.dataset.idx = i;
+  el.innerHTML = `<div class="page-inner">${p.html}</div><div class="shade"></div>`;
+  book.appendChild(el);
+});
+const pageEls = Array.from(book.querySelectorAll('.page'));
+const total = pages.length;
+document.getElementById('pgTot').textContent = String(total).padStart(2,'0');
+
+let current = 0;
+let animating = false;
+
+function clearStates(){
+  pageEls.forEach(el=>{
+    el.classList.remove('is-current','is-under','is-flipping','anim-next','anim-prev');
+    el.style.display='none';
+  });
+}
+function render(){
+  clearStates();
+  pageEls[current].classList.add('is-current');
+  pageEls[current].style.display='block';
+  pageEls[current].querySelector('.page-inner').scrollTop = 0;
+  // progress + indicators
+  document.getElementById('bar').style.width = ((current+1)/total*100)+'%';
+  document.getElementById('pgNow').textContent = String(current+1).padStart(2,'0');
+  document.getElementById('navPrev').classList.toggle('disabled', current===0);
+  document.getElementById('navNext').classList.toggle('disabled', current===total-1);
+  // active toc row
+  ovItems.forEach((li,idx)=>li.classList.toggle('active', idx===current));
+}
+
+const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function go(dir){
+  if(animating) return;
+  const target = current + dir;
+  if(target<0 || target>=total) return;
+  if(reduce){ current = target; render(); return; }
+  animating = true;
+
+  if(dir>0){
+    // next: destination underneath, current flips away to the left
+    const cur = pageEls[current], dest = pageEls[target];
+    clearStates();
+    dest.style.display='block'; dest.classList.add('is-under');
+    cur.style.display='block'; cur.classList.add('is-flipping');
+    void cur.offsetWidth;
+    cur.classList.add('anim-next');
+    cur.addEventListener('animationend', function h(){
+      cur.removeEventListener('animationend',h);
+      current = target; animating=false; render();
+    });
+  } else {
+    // prev: current stays underneath, previous page flips in from the left
+    const cur = pageEls[current], dest = pageEls[target];
+    clearStates();
+    cur.style.display='block'; cur.classList.add('is-under');
+    dest.style.display='block'; dest.classList.add('is-flipping');
+    dest.querySelector('.page-inner').scrollTop = 0;
+    void dest.offsetWidth;
+    dest.classList.add('anim-prev');
+    dest.addEventListener('animationend', function h(){
+      dest.removeEventListener('animationend',h);
+      current = target; animating=false; render();
+    });
+  }
+}
+function goTo(idx){
+  if(animating || idx===current){ closeTOC(); return; }
+  const dir = idx>current ? 1 : -1;
+  // jump: simple flip in the right direction (one step visual is enough)
+  if(reduce){ current=idx; render(); closeTOC(); return; }
+  animating=true;
+  const cur=pageEls[current], dest=pageEls[idx];
+  clearStates();
+  if(dir>0){
+    dest.style.display='block'; dest.classList.add('is-under');
+    cur.style.display='block'; cur.classList.add('is-flipping');
+    void cur.offsetWidth; cur.classList.add('anim-next');
+    cur.addEventListener('animationend',function h(){cur.removeEventListener('animationend',h);current=idx;animating=false;render();});
+  }else{
+    cur.style.display='block'; cur.classList.add('is-under');
+    dest.style.display='block'; dest.classList.add('is-flipping');
+    void dest.offsetWidth; dest.classList.add('anim-prev');
+    dest.addEventListener('animationend',function h(){dest.removeEventListener('animationend',h);current=idx;animating=false;render();});
+  }
+  closeTOC();
+}
+
+/* ---------- CONTROLS ---------- */
+document.getElementById('navNext').addEventListener('click', ()=>go(1));
+document.getElementById('navPrev').addEventListener('click', ()=>go(-1));
+window.addEventListener('keydown', e=>{
+  if(e.key==='ArrowRight'||e.key==='PageDown'){ go(1); }
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){ go(-1); }
+  else if(e.key==='Escape'){ closeTOC(); }
+});
+
+/* swipe */
+let tsx=0, tsy=0, swiping=false;
+const stage = document.getElementById('stage');
+stage.addEventListener('touchstart', e=>{
+  if(e.touches.length!==1) return;
+  tsx=e.touches[0].clientX; tsy=e.touches[0].clientY; swiping=true;
+},{passive:true});
+stage.addEventListener('touchend', e=>{
+  if(!swiping) return; swiping=false;
+  const dx=e.changedTouches[0].clientX-tsx;
+  const dy=e.changedTouches[0].clientY-tsy;
+  if(Math.abs(dx)>50 && Math.abs(dx)>Math.abs(dy)*1.3){
+    go(dx<0 ? 1 : -1);
+  }
+},{passive:true});
+
+/* ---------- TOC OVERLAY ---------- */
+const overlay=document.getElementById('overlay');
+const ovList=document.getElementById('ovList');
+let ovItems=[];
+pages.forEach((p,i)=>{
+  if(p.cover) return; // skip cover in TOC nav list? keep it for completeness
+});
+// build full list incl all pages
+pages.forEach((p,i)=>{
+  const li=document.createElement('li');
+  const mk = p.mark==='u' ? '<span class="n" style="color:var(--up)">▲</span>'
+           : p.mark==='d' ? '<span class="n" style="color:var(--down)">▼</span>'
+           : `<span class="n">${String(i).padStart(2,'0')}</span>`;
+  li.innerHTML = `${mk}<span class="tt">${p.tocTitle}</span>`;
+  li.addEventListener('click', ()=>goTo(i));
+  ovList.appendChild(li);
+});
+ovItems = Array.from(ovList.children);
+
+function openTOC(){ overlay.classList.add('show'); }
+function closeTOC(){ overlay.classList.remove('show'); }
+document.getElementById('tocBtn').addEventListener('click', openTOC);
+document.getElementById('ovClose').addEventListener('click', closeTOC);
+overlay.addEventListener('click', e=>{ if(e.target===overlay) closeTOC(); });
+
+/* ---------- INIT ---------- */
+render();
+</script>
+</body>
+</html>
